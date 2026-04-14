@@ -1,0 +1,55 @@
+server:
+  # Kafka UI in docker often uses 8080; avoid port clash when both run locally
+  port: 8081
+
+spring:
+  application:
+    name: exposure-dataset-pipeline
+
+  datasource:
+    url: jdbc:h2:mem:experimentsdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+
+  kafka:
+    bootstrap-servers: localhost:9092
+    listener:
+      missing-topics-fatal: false
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    consumer:
+      group-id: exposure-dataset-consumer
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      enable-auto-commit: false
+      properties:
+        max.poll.records: 500
+
+app:
+  kafka:
+    topic: user-sessions
+    batch-size: 20
+    # Wait this long after each batch finishes before sending the next (milliseconds)
+    publish-interval-ms: 5000
+    # Optional delay before the first batch (milliseconds)
+    initial-delay-ms: 0
+
+  exposure:
+    # Parquet under project dir (partitioned by experiment_id + exposure_date). user.dir = process working directory (usually repo root).
+    output-dir: ${user.dir}/data/exposure-output

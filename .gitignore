@@ -1,0 +1,10 @@
+/target/
+scripts/.venv/
+scripts/__pycache__/
+**/__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.DS_Store
+# Keep folder in repo; ignore generated Parquet
+data/exposure-output/**
+!data/exposure-output/.gitkeep
