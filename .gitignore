@@ -1,4 +1,5 @@
 /target/
+**/.venv/
 scripts/.venv/
 scripts/__pycache__/
 **/__pycache__/
@@ -8,3 +9,9 @@ scripts/__pycache__/
 # Keep folder in repo; ignore generated Parquet
 data/exposure-output/**
 !data/exposure-output/.gitkeep
+
+# Raw/dim/curated landing zones are generated at runtime
+data/raw/**
+data/dim/**
+data/curated/**
+data/checkpoints/**

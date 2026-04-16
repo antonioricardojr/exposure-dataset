@@ -35,16 +35,23 @@ exposure-dataset/
 │   ├── config/
 │   │   └── SparkConfig.java              # Spark session configuration
 │   ├── consumer/
-│   │   └── UserSessionConsumer.java      # Kafka consumer (batch buffering)
+│   │   └── UserSessionBatchConsumer.java # Kafka consumer (batch buffering)
 │   ├── generator/
 │   │   └── UserSessionEventGenerator.java # Simulates app events to Kafka
+│   ├── jobs/
+│   │   └── ExposureBatchJob.java         # Standalone Spark batch job (reads raw landing + dim snapshot)
 │   ├── model/
 │   │   ├── UserSessionEvent.java         # Kafka event model
 │   │   ├── ExperimentAssignment.java     # DB entity
 │   │   └── ExperimentAssignmentRepository.java
-│   └── service/
-│       ├── ExposureDatasetService.java   # Core Spark processing (broadcast join, dedup, parquet)
-│       └── DataSeeder.java              # Seeds experiment assignments in H2 DB
+│   ├── service/
+│   │   ├── CuratedExposureStreamingJob.java # Spark Structured Streaming curator (raw JSONL → curated Parquet)
+│   │   ├── ExposureDatasetService.java   # Legacy embedded Spark writer (disabled by default)
+│   │   ├── DataSeeder.java              # Seeds experiment assignments in H2 DB
+│   │   ├── RawEventLandingService.java  # Lands raw Kafka batches as JSONL (S3-analog)
+│   │   └── ExperimentAssignmentExportService.java # Exports assignment dim snapshot for batch jobs
+│   └── s3/
+│       └── LocalPartitionedParquetS3Publisher.java # Optional: mirror local Parquet partitions to S3
 └── src/main/resources/
     └── application.yml                  # Configuration
 ```
@@ -70,32 +77,62 @@ mvn spring-boot:run
 
 1. **DataSeeder** seeds the H2 DB with experiment assignments
 2. **UserSessionEventGenerator** produces 200 user session events to Kafka
-3. **UserSessionConsumer** buffers events in batches
-4. **ExposureDatasetService** runs Spark to:
-   - Load session events
-   - Broadcast join with experiment assignments
+3. **UserSessionBatchConsumer** consumes events in batches
+4. **RawEventLandingService** writes each consumed batch to a local “raw landing zone” (newline-delimited JSON)
+5. **CuratedExposureStreamingJob** runs Spark Structured Streaming to:
+   - Read raw JSONL under `data/raw/user-sessions/`
+   - Broadcast join with the exported assignments snapshot CSV
    - Deduplicate (first exposure per user+experiment)
-   - Write Parquet files
+   - Append Hive-partitioned Parquet under `data/curated/exposure-output/`
+6. (Optional) If `app.s3.publish.enabled=true`, **LocalPartitionedParquetS3Publisher** uploads newly written `*.parquet`
+   files from the local output directory to S3 (skips Spark `_temporary/` paths)
+
+> Note: the repo still contains a legacy embedded path (**`ExposureDatasetService` → `data/exposure-output/`**),
+> but it is **disabled by default** (`app.exposure.enabled=false` in `application.yml`).
 
 ### Step 3 — Check the Output
 
-Parquet files will be written to `/tmp/exposure-dataset/output/` with this structure:
+Curated Parquet files are written to `data/curated/exposure-output/` (under the repo) with this structure:
 ```
-/tmp/exposure-dataset/output/
-  └── experimentId=EXP-001/
-        └── exposure_date=2026-04-14/
-              └── part-00000-....parquet
-  └── experimentId=EXP-002/
-        └── exposure_date=2026-04-14/
-              └── part-00000-....parquet
+data/curated/exposure-output/
+  └── experiment_id=EXP-001/
+        └── exposure_date=2026-04-15/
+              └── part-....parquet
+  └── experiment_id=EXP-002/
+        └── exposure_date=2026-04-15/
+              └── part-....parquet
 ```
 
-You can read them with Spark:
+Raw Kafka batches are also persisted to:
+`data/raw/user-sessions/date=YYYY-MM-DD/batch-<timestamp>.jsonl`
+
+And the small “dimension” snapshot used for broadcast joins is exported to:
+`data/dim/experiment-assignments/current/assignments.csv`
+
+You can read the Parquet output with Spark:
 ```java
-sparkSession.read().parquet("/tmp/exposure-dataset/output/").show();
+sparkSession.read().parquet("data/curated/exposure-output/").show();
 ```
 
 Or in production, data scientists would query using **Amazon Athena** with SQL.
+
+### Optional — Publish curated Parquet to S3 (POC)
+
+This app can mirror locally-written partitioned Parquet to S3 after each Spark micro-batch completes.
+
+Configure in `src/main/resources/application.yml` under `app.s3.*`:
+
+- `app.s3.publish.enabled`: turn publishing on/off
+- `app.s3.region`, `app.s3.bucket`: destination
+- `app.s3.curated-key-prefix` (and/or `app.s3.exposure-key-prefix` for the legacy writer): S3 key prefixes
+
+Credentials use the **AWS SDK default credential provider chain** (same sources as AWS CLI: env vars, `~/.aws/credentials`, SSO, etc.).
+
+Sanity check in S3:
+
+```bash
+aws s3 ls "s3://YOUR_BUCKET/YOUR_PREFIX/" --region YOUR_REGION
+```
 
 ### Step 4 — View H2 Database
 Open http://localhost:8081/h2-console
@@ -117,6 +154,23 @@ Open http://localhost:8081/h2-console
 | Snappy compression | Good balance of compression ratio and read/write speed |
 
 ---
+
+## Standalone Spark batch job (EMR-friendly)
+
+To learn EMR-style execution, the repo includes a standalone Spark entrypoint that reads the raw landing zone + exported assignments snapshot and writes curated Parquet.
+
+Build the jar:
+```bash
+mvn -DskipTests package
+```
+
+Run with `spark-submit` (available on EMR; locally you need Spark installed):
+```bash
+spark-submit --class com.exposuredataset.jobs.ExposureBatchJob target/exposure-dataset-1.0.0.jar \
+  --rawInput data/raw/user-sessions \
+  --assignments data/dim/experiment-assignments/current/assignments.csv \
+  --output data/curated/exposure-output
+```
 
 ## Interview Talking Points
 

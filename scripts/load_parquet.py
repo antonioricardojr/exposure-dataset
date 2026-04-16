@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Load Hive-style Parquet output from the exposure pipeline (same layout Spark wrote).
+"""Load the curated (final) Parquet output from the exposure pipeline.
 
 Usage (from repo root):
   cd scripts && python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt && python load_parquet.py
 
 Or pass a path:
-  python load_parquet.py --path ../data/exposure-output
+  python load_parquet.py --path ../data/curated/exposure-output
 """
 from __future__ import annotations
 
@@ -16,11 +16,11 @@ import pandas as pd
 
 # Repo root = parent of this script's directory (scripts/load_parquet.py -> project root)
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_PARQUET_ROOT = PROJECT_ROOT / "data" / "exposure-output"
+DEFAULT_PARQUET_ROOT = PROJECT_ROOT / "data" / "curated" / "exposure-output"
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Read partitioned Parquet from data/exposure-output")
+    parser = argparse.ArgumentParser(description="Read curated partitioned Parquet from data/curated/exposure-output")
     parser.add_argument(
         "--path",
         type=Path,
@@ -32,7 +32,7 @@ def main() -> None:
 
     root: Path = args.path.resolve()
     if not root.is_dir():
-        raise SystemExit(f"Not a directory: {root}\nRun the Java app first so Spark creates Parquet under data/exposure-output.")
+        raise SystemExit(f"Not a directory: {root}\nRun the Spark curator so it creates curated Parquet under data/curated/exposure-output.")
 
     df = pd.read_parquet(root, engine="pyarrow")
     print(f"Rows: {len(df)}, columns: {list(df.columns)}\n")
