@@ -24,6 +24,7 @@ import java.util.List;
 public class DataSeeder implements ApplicationRunner {
 
     private final ExperimentAssignmentRepository repository;
+    private final ExperimentAssignmentExportService exportService;
 
     @Value("${server.port}")
     private int serverPort;
@@ -88,6 +89,7 @@ public class DataSeeder implements ApplicationRunner {
                         .build());
 
         repository.saveAll(rows);
+        exportService.exportCurrentAssignmentsCsv();
         log.info(
                 "Seeded {} experiment assignments into H2 (users ↔ experiments/variants). H2 console: http://localhost:{}/h2-console — JDBC URL jdbc:h2:mem:experimentsdb, user sa, password (empty)",
                 rows.size(),

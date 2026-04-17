@@ -1,5 +1,6 @@
 package com.exposuredataset.service;
 
+import com.exposuredataset.s3.LocalPartitionedParquetS3Publisher;
 import com.exposuredataset.model.ExperimentAssignment;
 import com.exposuredataset.repository.ExperimentAssignmentRepository;
 import lombok.RequiredArgsConstructor;
@@ -16,8 +17,10 @@ import org.apache.spark.sql.expressions.WindowSpec;
 import org.apache.spark.sql.types.DataTypes;
 import org.apache.spark.sql.types.StructType;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -35,13 +38,18 @@ import static org.apache.spark.sql.functions.to_timestamp;
 @RequiredArgsConstructor
 @Service
 @Slf4j
+@ConditionalOnProperty(name = "app.exposure.enabled", havingValue = "true", matchIfMissing = false)
 public class ExposureDatasetService {
 
     private final SparkSession sparkSession;
     private final ExperimentAssignmentRepository experimentAssignmentRepository;
+    private final LocalPartitionedParquetS3Publisher s3Publisher;
 
     @Value("${app.exposure.output-dir}")
     private String outputDir;
+
+    @Value("${app.s3.exposure-key-prefix:${app.s3.key-prefix:}}")
+    private String exposureS3KeyPrefix;
 
     public void processSessionJsonBatch(List<String> jsonLines) {
         if (jsonLines == null || jsonLines.isEmpty()) {
@@ -108,6 +116,8 @@ public class ExposureDatasetService {
                 .mode(SaveMode.Append)
                 .partitionBy("experiment_id", "exposure_date")
                 .parquet(outputDir);
+
+        s3Publisher.publishDirectory(Path.of(outputDir), exposureS3KeyPrefix);
 
         log.info(
                 "Parquet append: {} Kafka messages in → {} rows after join+dedup (under {})",

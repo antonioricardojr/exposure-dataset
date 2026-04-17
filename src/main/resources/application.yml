@@ -50,6 +50,37 @@ app:
     # Optional delay before the first batch (milliseconds)
     initial-delay-ms: 0
 
+  raw:
+    # Landing zone for raw newline-delimited JSON batches (S3-analog for the EMR batch approach).
+    enabled: true
+    output-dir: ${user.dir}/data/raw
+
+  dim:
+    # Small dimension snapshot exported for Spark batch jobs (later: stored in S3).
+    enabled: true
+    assignments-csv: ${user.dir}/data/dim/experiment-assignments/current/assignments.csv
+
+  curated:
+    # Final curated dataset written by Spark (streaming job in-app for local; EMR job in prod).
+    output-dir: ${user.dir}/data/curated/exposure-output
+
+  streaming:
+    enabled: true
+    checkpoint-dir: ${user.dir}/data/checkpoints/curated-exposure
+    trigger-seconds: 5
+
+  # Optional: publish locally-written partitioned Parquet to S3 after Spark writes complete.
+  # Credentials come from the default AWS SDK provider chain (env vars, ~/.aws/credentials, SSO, etc.).
+  s3:
+    publish:
+      enabled: true
+    region: us-east-1
+    bucket: exposure-dataset
+    # Default prefix fallback (used if the specific curated/exposure overrides are blank)
+    key-prefix: curated/exposure-output/
+    curated-key-prefix: curated/exposure-output/
+    exposure-key-prefix: exposure-output/
+
+  # Legacy embedded Spark writer (disabled; kept only for reference)
   exposure:
-    # Parquet under project dir (partitioned by experiment_id + exposure_date). user.dir = process working directory (usually repo root).
-    output-dir: ${user.dir}/data/exposure-output
+    enabled: false

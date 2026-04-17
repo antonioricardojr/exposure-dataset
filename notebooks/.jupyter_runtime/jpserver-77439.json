@@ -1,0 +1,13 @@
+{
+  "base_url": "/",
+  "hostname": "localhost",
+  "password": false,
+  "pid": 77439,
+  "port": 8888,
+  "root_dir": "/Users/antonioricardojr/Documents/workspace/exposure-dataset/notebooks",
+  "secure": false,
+  "sock": "",
+  "token": "888dcd4695a1f03b9db6b92566f5add36a42da635131607a",
+  "url": "http://localhost:8888/",
+  "version": "2.17.0"
+}
